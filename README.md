@@ -1,0 +1,1 @@
+Another .html clock app you will have to copy-paste the code on your notepad then save it as .html and open it by double clicking the file!!voila!you have a full working clock app different and I think interesting!
