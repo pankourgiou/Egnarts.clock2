@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The Oracle's Eye</title>
+<link href="https://fonts.googleapis.com/css2?family=IM+Fell+English:ital@0;1&family=Almendra+Display&family=Almendra+SC&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box;}
+html,body{width:100%;height:100%;background:#03010a;overflow:hidden;cursor:none;}
+
+#cursor{position:fixed;width:24px;height:24px;border:1.5px solid rgba(120,200,255,0.65);
+  border-radius:50%;pointer-events:none;z-index:9999;transform:translate(-50%,-50%);
+  transition:width .15s,height .15s;mix-blend-mode:screen;}
+#cursor::after{content:'';position:absolute;inset:5px;border-radius:50%;background:rgba(120,200,255,0.25);}
+
+#bgC{position:fixed;inset:0;width:100%;height:100%;z-index:0;}
+#clkC{position:fixed;inset:0;width:100%;height:100%;z-index:2;}
+
+.overlay{position:fixed;z-index:10;pointer-events:none;display:flex;flex-direction:column;align-items:center;width:100%;top:0;}
+.t-sub{margin-top:min(4vh,34px);font-family:'Almendra SC',serif;font-size:clamp(.6rem,1.3vw,.85rem);
+  color:rgba(100,200,255,0.4);letter-spacing:.55em;}
+.t-main{font-family:'Almendra Display',serif;font-size:clamp(1.4rem,3.2vw,2.4rem);
+  color:#78c8ff;letter-spacing:.2em;
+  text-shadow:0 0 25px rgba(120,200,255,.55),0 0 70px rgba(120,200,255,.2);
+  animation:tm 7s ease-in-out infinite;}
+@keyframes tm{
+  0%,100%{text-shadow:0 0 20px rgba(120,200,255,.4),0 0 60px rgba(120,200,255,.1);}
+  50%{text-shadow:0 0 40px rgba(120,200,255,.9),0 0 100px rgba(120,200,255,.35),0 0 160px rgba(180,100,255,.2);}}
+
+.info{position:fixed;bottom:min(5vh,42px);left:50%;transform:translateX(-50%);
+  z-index:10;pointer-events:none;text-align:center;display:flex;flex-direction:column;align-items:center;gap:7px;}
+.digital{font-family:'IM Fell English',serif;font-style:italic;
+  font-size:clamp(1.7rem,3.8vw,2.8rem);color:#e0f4ff;letter-spacing:.15em;
+  text-shadow:0 0 22px rgba(180,230,255,.65),0 0 60px rgba(120,180,255,.3);
+  animation:dp 2s ease-in-out infinite;}
+@keyframes dp{0%,100%{opacity:.9;}50%{opacity:1;text-shadow:0 0 32px rgba(200,240,255,.95),0 0 80px rgba(120,180,255,.5);}}
+.date-txt{font-family:'Almendra SC',serif;font-size:clamp(.5rem,1vw,.72rem);color:rgba(120,200,255,.4);letter-spacing:.35em;}
+.phase-txt{font-family:'IM Fell English',serif;font-style:italic;
+  font-size:clamp(.52rem,.95vw,.68rem);color:rgba(180,140,255,.5);letter-spacing:.3em;margin-top:3px;}
+</style>
+</head>
+<body>
+<div id="cursor"></div>
+<canvas id="bgC"></canvas>
+<canvas id="clkC"></canvas>
+
+<div class="overlay">
+  <div class="t-sub">✦ &nbsp; the veil grows thin &nbsp; ✦</div>
+  <div class="t-main">The Oracle's Eye</div>
+</div>
+<div class="info">
+  <div class="digital" id="dig">00:00:00</div>
+  <div class="date-txt" id="dtxt">· · ·</div>
+  <div class="phase-txt" id="ptxt"></div>
+</div>
+
+<script>
+// ══════════════════════════════════════════════════════════
+//  12 UNIQUE GLYPHS — zero overlap with Clock 1
+//  Sources: Alchemical, Theban alphabet, Enochian script,
+//           Ogham, Astronomical, Medieval occult symbols
+// ══════════════════════════════════════════════════════════
+const GLYPHS = [
+  { ch:'🜁', name:'Air',           hue: 195, sat:90, lit:70 },  // 12 – alchemical air
+  { ch:'🜂', name:'Fire',          hue:  20, sat:95, lit:65 },  //  1 – alchemical fire
+  { ch:'🜃', name:'Earth',         hue:  90, sat:75, lit:55 },  //  2 – alchemical earth
+  { ch:'🜄', name:'Water',         hue: 220, sat:90, lit:70 },  //  3 – alchemical water
+  { ch:'🝐', name:'Salt',          hue:  50, sat:85, lit:72 },  //  4 – alchemical salt
+  { ch:'🜍', name:'Sulfur',        hue:  35, sat:90, lit:62 },  //  5 – alchemical sulfur
+  { ch:'🜎', name:'Mercury',       hue: 270, sat:80, lit:70 },  //  6 – alchemical mercury
+  { ch:'⚴', name:'Eris',          hue: 300, sat:85, lit:65 },  //  7 – dwarf planet Eris
+  { ch:'⚷', name:'Chiron',        hue: 160, sat:80, lit:60 },  //  8 ← replaces ⚸ Lilith
+  { ch:'⚹', name:'Sextile',       hue:  60, sat:88, lit:68 },  //  9 – astrological sextile
+  { ch:'⚺', name:'Semisextile',   hue: 130, sat:82, lit:60 },  // 10 – semisextile
+  { ch:'⚻', name:'Quincunx',      hue: 240, sat:85, lit:68 },  // 11 – quincunx
+];
+
+// ── Canvas setup ─────────────────────────────────────────
+const bgC=document.getElementById('bgC'),bgX=bgC.getContext('2d');
+const cvs=document.getElementById('clkC'),ctx=cvs.getContext('2d');
+const cur=document.getElementById('cursor');
+let W,H,CX,CY,R;
+function resize(){
+  W=bgC.width=cvs.width=window.innerWidth;
+  H=bgC.height=cvs.height=window.innerHeight;
+  CX=W/2;CY=H/2;R=Math.min(W,H)*0.32;
+}
+resize();window.addEventListener('resize',resize);
+
+let mx=W/2,my=H/2;
+window.addEventListener('mousemove',e=>{mx=e.clientX;my=e.clientY;cur.style.left=mx+'px';cur.style.top=my+'px';});
+
+// ── Stars ─────────────────────────────────────────────────
+const STARS=Array.from({length:280},()=>({
+  x:Math.random(),y:Math.random(),
+  r:Math.pow(Math.random(),2.8)*1.9+0.3,
+  b:Math.random()*Math.PI*2,
+  bs:Math.random()*0.035+0.008,
+  hue:Math.random()<0.15?200+Math.random()*60:0,
+  sat:Math.random()<0.15?80:0,
+}));
+function drawStars(){
+  for(const s of STARS){
+    s.b+=s.bs;
+    const a=0.25+0.55*(0.5+0.5*Math.sin(s.b));
+    bgX.beginPath();bgX.arc(s.x*W,s.y*H,s.r,0,Math.PI*2);
+    bgX.fillStyle=s.hue?`hsla(${s.hue},${s.sat}%,85%,${a})`:`rgba(235,245,255,${a})`;
+    bgX.fill();
+  }
+}
+
+// ── Aurora ────────────────────────────────────────────────
+let bands=[];
+function initBands(){
+  bands=[];
+  // Ice-blue / indigo / violet palette — different from Clock 1's amber
+  const hues=[185,200,215,255,280,310];
+  for(let i=0;i<7;i++) bands.push({
+    y:Math.random()*H, vy:(Math.random()-.5)*.15,
+    amp:Math.random()*90+35, freq:Math.random()*.004+.001,
+    phase:Math.random()*Math.PI*2, speed:Math.random()*.005+.002,
+    hue:hues[Math.floor(Math.random()*hues.length)],
+    alpha:Math.random()*.075+.03, w:Math.random()*220+100,
+  });
+}
+initBands();window.addEventListener('resize',initBands);
+
+let bgT=0;
+function drawBg(){
+  bgT+=.004;bgX.clearRect(0,0,W,H);
+  // deep space
+  const bg=bgX.createRadialGradient(CX,CY,0,CX,CY,Math.max(W,H)*.8);
+  bg.addColorStop(0,'#0c0420');bg.addColorStop(.45,'#060118');bg.addColorStop(1,'#020009');
+  bgX.fillStyle=bg;bgX.fillRect(0,0,W,H);
+  // aurora
+  bgX.save();
+  for(const b of bands){
+    b.phase+=b.speed;b.y+=b.vy;
+    if(b.y<-b.w||b.y>H+b.w)b.vy*=-1;
+    const g=bgX.createLinearGradient(0,b.y-b.w,0,b.y+b.w);
+    g.addColorStop(0,`hsla(${b.hue},100%,65%,0)`);
+    g.addColorStop(.5,`hsla(${b.hue},100%,65%,${b.alpha})`);
+    g.addColorStop(1,`hsla(${b.hue},100%,65%,0)`);
+    bgX.fillStyle=g;bgX.beginPath();bgX.moveTo(0,b.y-b.w);
+    for(let x=0;x<=W;x+=5) bgX.lineTo(x,b.y+Math.sin(x*b.freq+b.phase)*b.amp);
+    bgX.lineTo(W,b.y+b.w);bgX.lineTo(0,b.y+b.w);bgX.closePath();bgX.fill();
+  }
+  bgX.restore();
+  drawStars();
+  // vignette
+  const v=bgX.createRadialGradient(CX,CY,R*.4,CX,CY,Math.max(W,H)*.75);
+  v.addColorStop(0,'rgba(0,0,0,0)');v.addColorStop(.6,'rgba(0,0,0,.08)');v.addColorStop(1,'rgba(0,0,0,.7)');
+  bgX.fillStyle=v;bgX.fillRect(0,0,W,H);
+}
+
+// ── Particles ─────────────────────────────────────────────
+const pts=[];
+function spawnPt(x,y,burst){
+  const n=burst?24:1;
+  for(let i=0;i<n;i++){
+    const a=burst?(i/n)*Math.PI*2:Math.random()*Math.PI*2;
+    const sp=burst?Math.random()*4.5+1.5:Math.random()*.7+.2;
+    const hues=[185,200,270,300,60,130,240];
+    pts.push({x,y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp-(burst?0:.35),
+      r:Math.random()*2.8+(burst?1.5:.4),life:1,
+      decay:Math.random()*.014+(burst?.022:.007),
+      hue:hues[Math.floor(Math.random()*hues.length)]});
+  }
+}
+cvs.addEventListener('click',e=>spawnPt(e.clientX,e.clientY,true));
+let ptick=0;
+function updatePts(){
+  for(let i=pts.length-1;i>=0;i--){
+    const p=pts[i];p.x+=p.vx;p.y+=p.vy;p.vy+=.035;p.life-=p.decay;
+    if(p.life<=0){pts.splice(i,1);continue;}
+    ctx.beginPath();ctx.arc(p.x,p.y,p.r*p.life,0,Math.PI*2);
+    ctx.fillStyle=`hsla(${p.hue},100%,75%,${p.life*.8})`;
+    ctx.shadowBlur=14;ctx.shadowColor=`hsla(${p.hue},100%,70%,${p.life})`;
+    ctx.fill();
+  }
+  ctx.shadowBlur=0;
+  ptick++;if(ptick%7===0){
+    const a=Math.random()*Math.PI*2;
+    spawnPt(CX+Math.cos(a)*R*(0.92+Math.random()*.12),CY+Math.sin(a)*R*(0.92+Math.random()*.12),false);
+  }
+}
+
+// ── Draw clock ────────────────────────────────────────────
+let clkT=0;
+function drawClock(now){
+  clkT+=.007;ctx.clearRect(0,0,W,H);
+  const h=now.getHours(),m=now.getMinutes(),s=now.getSeconds(),ms=now.getMilliseconds();
+  const sf=s+ms/1000, mf=m+sf/60, hf=(h%12)+mf/60;
+  const sA=sf/60*Math.PI*2-Math.PI/2;
+  const mA=mf/60*Math.PI*2-Math.PI/2;
+  const hA=hf/12*Math.PI*2-Math.PI/2;
+
+  // ── Pulsing outer halo ──
+  const hr=R*1.08;
+  for(let l=4;l>=0;l--){
+    ctx.beginPath();ctx.arc(CX,CY,hr+l*3.5,0,Math.PI*2);
+    ctx.strokeStyle=`hsla(${(clkT*35+l*25)%360},80%,65%,${.05-l*.008})`;
+    ctx.lineWidth=11-l*2;ctx.stroke();
+  }
+  ctx.save();ctx.beginPath();ctx.arc(CX,CY,hr,0,Math.PI*2);
+  ctx.strokeStyle=`hsla(${(clkT*42)%360},75%,68%,.6)`;ctx.lineWidth=2;
+  ctx.shadowBlur=28;ctx.shadowColor=`hsla(${(clkT*42)%360},85%,72%,.65)`;ctx.stroke();ctx.restore();
+
+  // ── Outer pulse ring ──
+  ctx.save();ctx.beginPath();ctx.arc(CX,CY,hr+16,0,Math.PI*2);
+  ctx.strokeStyle='rgba(120,200,255,0.07)';ctx.lineWidth=1;ctx.stroke();ctx.restore();
+
+  // ── Face fill ──
+  ctx.save();
+  const fg=ctx.createRadialGradient(CX-R*.18,CY-R*.18,0,CX,CY,R);
+  fg.addColorStop(0,'rgba(10,4,30,.93)');fg.addColorStop(.65,'rgba(5,2,18,.97)');fg.addColorStop(1,'rgba(2,1,10,.99)');
+  ctx.beginPath();ctx.arc(CX,CY,R,0,Math.PI*2);ctx.fillStyle=fg;ctx.fill();ctx.restore();
+
+  // ── Sacred hexagram (faint) ──
+  ctx.save();ctx.globalAlpha=.05+.015*Math.sin(clkT*1.3);ctx.strokeStyle='#78c8ff';ctx.lineWidth=.7;
+  drawHex(CX,CY,R*.52);ctx.restore();
+
+  // ── Web / grid lines ──
+  ctx.save();ctx.globalAlpha=.04;ctx.strokeStyle='#b080ff';ctx.lineWidth=.55;
+  for(let ring=1;ring<=5;ring++){ctx.beginPath();ctx.arc(CX,CY,R*ring/5.5,0,Math.PI*2);ctx.stroke();}
+  for(let i=0;i<12;i++){
+    const a=(i/12)*Math.PI*2;
+    ctx.beginPath();ctx.moveTo(CX,CY);ctx.lineTo(CX+Math.cos(a)*R*.88,CY+Math.sin(a)*R*.88);ctx.stroke();
+  }
+  ctx.restore();
+
+  // ── Minute ticks ──
+  ctx.save();
+  for(let i=0;i<60;i++){
+    const a=(i/60)*Math.PI*2-Math.PI/2,maj=i%5===0;
+    const r0=R*(maj?.87:.91),r1=R*.96;
+    ctx.beginPath();ctx.moveTo(CX+Math.cos(a)*r0,CY+Math.sin(a)*r0);ctx.lineTo(CX+Math.cos(a)*r1,CY+Math.sin(a)*r1);
+    ctx.strokeStyle=maj?'rgba(120,200,255,.55)':'rgba(120,200,255,.16)';
+    ctx.lineWidth=maj?1.8:.7;ctx.shadowBlur=maj?7:0;ctx.shadowColor='#78c8ff';ctx.stroke();
+  }
+  ctx.restore();
+
+  // ── Glyphs ──
+  const gR=R*.73,ch=h%12;
+  ctx.save();
+  for(let i=0;i<12;i++){
+    const a=(i/12)*Math.PI*2-Math.PI/2;
+    const gx=CX+Math.cos(a)*gR, gy=CY+Math.sin(a)*gR;
+    const isNow=i===ch, pulse=.5+.5*Math.sin(clkT*3+i*.9);
+    const {hue,sat,lit}=GLYPHS[i];
+    ctx.font=`${Math.round(R*(isNow?.115:.095))}px serif`;
+    ctx.textAlign='center';ctx.textBaseline='middle';
+    if(isNow){
+      ctx.shadowBlur=35+pulse*22;ctx.shadowColor='#ffffff';
+      ctx.fillStyle=`rgba(255,252,255,${.92+pulse*.08})`;
+    } else {
+      ctx.shadowBlur=9+pulse*7;ctx.shadowColor=`hsl(${hue},${sat}%,${lit}%)`;
+      ctx.fillStyle=`hsla(${hue},${sat}%,${lit+pulse*12}%,${.55+pulse*.18})`;
+    }
+    ctx.fillText(GLYPHS[i].ch,gx,gy);
+    // accent dot for cardinal hours
+    if(i%3===0){
+      const dr=R*.1;
+      ctx.beginPath();ctx.arc(CX+Math.cos(a)*(gR+dr),CY+Math.sin(a)*(gR+dr),1.8,0,Math.PI*2);
+      ctx.fillStyle=`rgba(120,200,255,${.3+pulse*.35})`;ctx.shadowBlur=7;ctx.shadowColor='#78c8ff';ctx.fill();
+    }
+  }
+  ctx.restore();
+
+  // ── Hands ──
+  drawHand(ctx,CX,CY,hA,R*.50,R*.115,5.5,'#78c8ff','#204080',24,'#78c8ff',true);
+  drawHand(ctx,CX,CY,mA,R*.70,R*.125,3.5,'#d0c0ff','#5040a0',18,'#9080ee',false);
+  drawSecHand(ctx,CX,CY,sA,R);
+  drawOrb(ctx,CX,CY,R);
+
+  updatePts();
+}
+
+function drawHand(ctx,cx,cy,angle,len,tail,w,tip,base,blur,glow,ornate){
+  ctx.save();ctx.translate(cx,cy);ctx.rotate(angle);
+  const g=ctx.createLinearGradient(0,-len,0,tail);
+  g.addColorStop(0,tip);g.addColorStop(.45,tip);g.addColorStop(1,base);
+  ctx.beginPath();
+  if(ornate){ctx.moveTo(0,-len);ctx.lineTo(-w*.8,-len*.45);ctx.lineTo(-w*.35,tail*.75);ctx.lineTo(0,tail);ctx.lineTo(w*.35,tail*.75);ctx.lineTo(w*.8,-len*.45);}
+  else{ctx.moveTo(0,-len);ctx.lineTo(-w*.5,-len*.1);ctx.lineTo(-w*.3,tail);ctx.lineTo(0,tail*1.1);ctx.lineTo(w*.3,tail);ctx.lineTo(w*.5,-len*.1);}
+  ctx.closePath();ctx.fillStyle=g;ctx.shadowBlur=blur;ctx.shadowColor=glow;ctx.fill();
+  ctx.beginPath();ctx.moveTo(0,-len);ctx.lineTo(0,tail);
+  ctx.strokeStyle='rgba(255,255,255,0.22)';ctx.lineWidth=1;ctx.shadowBlur=0;ctx.stroke();
+  ctx.restore();
+}
+
+function drawSecHand(ctx,cx,cy,angle,R){
+  ctx.save();ctx.translate(cx,cy);ctx.rotate(angle);
+  const tail=R*.17,tip=R*.82;
+  const tg=ctx.createLinearGradient(0,tail,0,-tip);
+  tg.addColorStop(0,'rgba(255,140,80,0)');tg.addColorStop(.4,'rgba(255,140,80,.18)');tg.addColorStop(1,'rgba(255,140,80,.55)');
+  ctx.beginPath();ctx.moveTo(-3,tail);ctx.lineTo(3,tail);ctx.lineTo(1,-tip);ctx.lineTo(-1,-tip);ctx.closePath();
+  ctx.fillStyle=tg;ctx.fill();
+  ctx.beginPath();ctx.moveTo(0,tail);ctx.lineTo(0,-tip);
+  ctx.strokeStyle='#ff8c50';ctx.lineWidth=1.5;ctx.shadowBlur=18;ctx.shadowColor='#ff8c50';ctx.stroke();
+  ctx.beginPath();ctx.arc(0,-tip+R*.04,R*.026,0,Math.PI*2);
+  ctx.fillStyle='#ffb080';ctx.shadowBlur=22;ctx.shadowColor='#ff9060';ctx.fill();
+  ctx.restore();
+}
+
+function drawOrb(ctx,cx,cy,R){
+  ctx.save();ctx.beginPath();ctx.arc(cx,cy,R*.058,0,Math.PI*2);
+  ctx.strokeStyle='rgba(120,200,255,.8)';ctx.lineWidth=1.5;ctx.shadowBlur=16;ctx.shadowColor='#78c8ff';ctx.stroke();
+  const og=ctx.createRadialGradient(cx-R*.014,cy-R*.014,0,cx,cy,R*.058);
+  og.addColorStop(0,'#ffffff');og.addColorStop(.3,'#c8f0ff');og.addColorStop(.7,'#4090c0');og.addColorStop(1,'#103060');
+  ctx.beginPath();ctx.arc(cx,cy,R*.052,0,Math.PI*2);ctx.fillStyle=og;ctx.shadowBlur=22;ctx.shadowColor='#78c8ff';ctx.fill();
+  ctx.restore();
+}
+
+function drawHex(cx,cy,r){
+  // two overlapping triangles
+  for(let t=0;t<2;t++){
+    ctx.beginPath();
+    for(let i=0;i<3;i++){const a=(i/3)*Math.PI*2+t*Math.PI/3-Math.PI/6;ctx.lineTo(cx+Math.cos(a)*r,cy+Math.sin(a)*r);}
+    ctx.closePath();ctx.stroke();
+  }
+}
+
+// ── DOM updates ───────────────────────────────────────────
+const DAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
+const PHASES=['The Midnight Gate','Hour of Nyx','Hour of Eos','Hour of Helios','Hour of Apollo','Hour of Hermes',
+  'Hour of Aphrodite','Hour of Ares','Hour of Zeus','Hour of Cronus','Hour of Selene','Hour of Hekate',
+  'The Noon Zenith','Hour of Nyx','Hour of Eos','Hour of Helios','Hour of Apollo','Hour of Hermes',
+  'Hour of Aphrodite','Hour of Ares','Hour of Zeus','Hour of Cronus','Hour of Selene','Hour of Hekate'];
+function pad(n){return String(n).padStart(2,'0');}
+const digEl=document.getElementById('dig'),dtEl=document.getElementById('dtxt'),ptEl=document.getElementById('ptxt');
+let lastS=-1;
+function updateDOM(now){
+  const h=now.getHours(),m=now.getMinutes(),s=now.getSeconds();
+  if(s===lastS)return;lastS=s;
+  digEl.textContent=`${pad(h%12||12)} ∶ ${pad(m)} ∶ ${pad(s)}`;
+  dtEl.textContent=`${DAYS[now.getDay()]}  ·  ${MONTHS[now.getMonth()]} ${now.getDate()}, ${now.getFullYear()}`;
+  ptEl.textContent=`⟡  ${PHASES[h]}  ⟡`;
+}
+
+// ── Loop ──────────────────────────────────────────────────
+function loop(){
+  const now=new Date();
+  drawBg();drawClock(now);updateDOM(now);
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>
